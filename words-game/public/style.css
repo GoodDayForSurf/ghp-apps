@@ -905,3 +905,71 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .hand-size b { min-width: 1.5em; text-align: center; font-size: 1.2em; }
 .hand-size .step { width: 44px; min-width: 0; padding: 6px 0; flex: 0 0 auto; }
 .hand-size .step:disabled { opacity: 0.35; cursor: default; }
+
+/* The table keeps a fixed card size and scrolls in every direction instead
+   of shrinking the cards when the crossword grows. With a mouse it can also
+   be dragged. Auto margins centre a small crossword without cutting off the
+   edges of a big one. */
+.play { container-type: normal; }
+.board-scroll {
+  display: grid;
+  overflow: auto;
+  height: max(320px, 58vh);
+  overscroll-behavior: contain;
+  /* Its width comes from the felt, never from the cards inside. */
+  contain: inline-size;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
+  cursor: grab;
+  border-radius: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(198, 161, 91, 0.5) transparent;
+}
+.board-scroll.dragging { cursor: grabbing; user-select: none; }
+.board-scroll.dragging .card { cursor: grabbing; }
+.board {
+  --cell: calc(var(--cell-max) * var(--zoom, 1));
+  margin: auto;
+  padding: 24px 24px 72px;
+  justify-content: start;
+}
+@media (max-width: 600px) {
+  .board-scroll { height: 46vh; height: 46dvh; }
+}
+
+/* + and − in the corner of the table set the card scale. */
+.board-wrap { position: relative; width: 100%; }
+.zoom {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 2;
+}
+.zoom-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(198, 161, 91, 0.6);
+  background: rgba(20, 40, 30, 0.85);
+  color: #f3e6c4;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.zoom-btn:hover:not(:disabled) { background: rgba(40, 70, 52, 0.95); }
+.zoom-btn:disabled { opacity: 0.35; cursor: default; }
+
+/* With cards on the table the scroll box fills the felt right up to its
+   wooden rim, so the scroll bars run along the edge of the table. */
+.felt:has(.board-scroll) { padding: 10px; min-height: 0; }
+.felt:has(.board-scroll) .center { padding-top: 0; min-height: 0; }
+.felt:has(.board-scroll) .board-scroll { border-radius: 26px; }
+@media (max-width: 600px) {
+  .felt:has(.board-scroll) { padding: 5px; min-height: 0; }
+  .felt:has(.board-scroll) .board-scroll { border-radius: 17px; }
+}

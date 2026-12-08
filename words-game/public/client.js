@@ -4,6 +4,10 @@ const app = document.querySelector('#app');
 const storeKey = 'slovoboy-token';
 
 let token = localStorage.getItem(storeKey) || '';
+// Scale of the table cards, chosen with the + and − buttons; kept per device.
+const ZOOMS = [0.5, 0.625, 0.75, 0.875, 1, 1.25, 1.5, 1.75, 2];
+const zoomKey = 'slovoboy-zoom';
+let zoom = ZOOMS.includes(Number(localStorage.getItem(zoomKey))) ? Number(localStorage.getItem(zoomKey)) : 1;
 let screen = token ? 'table' : 'join';
 let state = null;
 let lobby = null;
@@ -296,9 +300,11 @@ function boardHTML() {
     const mini = isPicked && menu && menu.kind === 'cell'
       ? `<div class="mini below">${moves}<button type="button" data-act="menu-hand">Убрать</button></div>`
       : '';
-    return `<div class="piece" style="${pos(cell)}">${card}${mini}</div>`;
+    return `<div class="piece" data-cell="${esc(cell.id)}" style="${pos(cell)}">${card}${mini}</div>`;
   });
-  return `<div class="board" style="--cols:${maxX - minX + 1};--rows:${maxY - minY + 1}">${items.join('')}</div>`;
+  const at = ZOOMS.indexOf(zoom);
+  const zoomBar = `<div class="zoom"><button type="button" class="zoom-btn" data-act="zoom" data-step="-1" aria-label="Уменьшить"${at <= 0 ? ' disabled' : ''}>−</button><button type="button" class="zoom-btn" data-act="zoom" data-step="1" aria-label="Увеличить"${at >= ZOOMS.length - 1 ? ' disabled' : ''}>+</button></div>`;
+  return `<div class="board-wrap"><div class="board-scroll"><div class="board" style="--cols:${maxX - minX + 1};--rows:${maxY - minY + 1};--zoom:${zoom}">${items.join('')}</div></div>${zoomBar}</div>`;
 }
 
 function wordsHTML() {
@@ -465,7 +471,126 @@ function roundOverHTML() {
   </div>`;
 }
 
+// The table keeps a fixed card size and scrolls instead. A re-render builds
+// the board anew, so the view is kept on the same card: the focused one, or
+// else any card that was in view. The first time the table shows cards it
+// opens centred on them.
+let lastFocus = null;
+
+function saveBoardView() {
+  const box = app.querySelector('.board-scroll');
+  if (!box) return null;
+  const piece = (selected && box.querySelector(`.piece[data-cell="${CSS.escape(selected)}"]`))
+    || box.querySelector('.piece[data-cell]');
+  return {
+    left: box.scrollLeft,
+    top: box.scrollTop,
+    id: piece ? piece.dataset.cell : null,
+    rect: piece ? piece.getBoundingClientRect() : null,
+  };
+}
+
+function restoreBoardView(saved) {
+  const box = app.querySelector('.board-scroll');
+  if (!box) {
+    lastFocus = null;
+    return;
+  }
+  if (!saved) {
+    box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
+    box.scrollTop = (box.scrollHeight - box.clientHeight) / 2;
+  } else {
+    box.scrollLeft = saved.left;
+    box.scrollTop = saved.top;
+    const piece = saved.id && box.querySelector(`.piece[data-cell="${CSS.escape(saved.id)}"]`);
+    if (piece) {
+      const rect = piece.getBoundingClientRect();
+      box.scrollLeft += rect.left - saved.rect.left;
+      box.scrollTop += rect.top - saved.rect.top;
+    }
+  }
+  // A card that has just come into focus (a new card laid, say) is brought
+  // into view if it is outside it.
+  if (selected && selected !== lastFocus) {
+    const piece = box.querySelector(`.piece[data-cell="${CSS.escape(selected)}"]`);
+    if (piece) {
+      const view = box.getBoundingClientRect();
+      const rect = piece.getBoundingClientRect();
+      const pad = 12;
+      if (rect.left < view.left + pad) box.scrollLeft -= view.left + pad - rect.left;
+      else if (rect.right > view.right - pad) box.scrollLeft += rect.right - (view.right - pad);
+      if (rect.top < view.top + pad) box.scrollTop -= view.top + pad - rect.top;
+      else if (rect.bottom > view.bottom - pad) box.scrollTop += rect.bottom - (view.bottom - pad);
+    }
+  }
+  lastFocus = selected;
+}
+
+// With a mouse the board is dragged to scroll it; a drag is not a click.
+let pan = null;
+let panned = false;
+let renderLater = false;
+app.addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return;
+  const box = event.target.closest('.board-scroll');
+  if (!box) return;
+  pan = { box, x: event.clientX, y: event.clientY, left: box.scrollLeft, top: box.scrollTop, moved: false };
+});
+window.addEventListener('pointermove', (event) => {
+  if (!pan) return;
+  const dx = event.clientX - pan.x;
+  const dy = event.clientY - pan.y;
+  if (!pan.moved && Math.hypot(dx, dy) < 6) return;
+  pan.moved = true;
+  pan.box.classList.add('dragging');
+  pan.box.scrollLeft = pan.left - dx;
+  pan.box.scrollTop = pan.top - dy;
+});
+window.addEventListener('pointerup', () => {
+  if (!pan) return;
+  panned = pan.moved;
+  pan.box.classList.remove('dragging');
+  pan = null;
+  if (panned) setTimeout(() => { panned = false; }, 0);
+  if (renderLater) {
+    renderLater = false;
+    render();
+  }
+});
+app.addEventListener('click', (event) => {
+  if (!panned) return;
+  panned = false;
+  event.stopPropagation();
+  event.preventDefault();
+}, true);
+
+// Zooming keeps the middle of the view where it was.
+function setZoom(step) {
+  const next = ZOOMS[ZOOMS.indexOf(zoom) + step];
+  if (!next) return;
+  const box = app.querySelector('.board-scroll');
+  const before = box && {
+    x: (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth,
+    y: (box.scrollTop + box.clientHeight / 2) / box.scrollHeight,
+  };
+  zoom = next;
+  localStorage.setItem(zoomKey, String(zoom));
+  lastFocus = selected;
+  renderTable();
+  const after = app.querySelector('.board-scroll');
+  if (before && after) {
+    after.scrollLeft = before.x * after.scrollWidth - after.clientWidth / 2;
+    after.scrollTop = before.y * after.scrollHeight - after.clientHeight / 2;
+  }
+}
+
 function renderTable() {
+  // Not while the board is being dragged: it would be rebuilt under the mouse.
+  if (pan && pan.moved) {
+    renderLater = true;
+    return;
+  }
+  const savedView = saveBoardView();
   app.dataset.screen = 'table';
   const you = state.you;
   const role = you && (you.attacker || you.defender) ? 'ваш ход' : '';
@@ -508,6 +633,7 @@ function renderTable() {
       </aside>
     </div>
     ${roundOverHTML()}`;
+  restoreBoardView(savedView);
 }
 
 function render() {
@@ -688,6 +814,10 @@ app.addEventListener('click', (event) => {
     return;
   }
   const act = target.dataset.act;
+  if (act === 'zoom') {
+    setZoom(Number(target.dataset.step));
+    return;
+  }
   if (act === 'start') send({ type: 'start' });
   else if (act === 'hand-size') send({ type: 'hand-size', size: Number(target.dataset.size) });
   else if (act === 'skip') {
